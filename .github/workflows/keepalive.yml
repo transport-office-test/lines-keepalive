@@ -1,0 +1,77 @@
+name: lines-keepalive
+
+# Keeps the employee bus-lines site warm only during the morning window
+# (04:30-09:00 Cairo). Outside that window every run exits immediately,
+# so the Render instance is free to sleep the rest of the day.
+
+on:
+  schedule:
+    # every 5 minutes between 01:00 and 07:59 UTC; the job itself decides
+    # whether Cairo local time is inside the window (handles DST)
+    - cron: '*/5 1-7 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Ping now, ignoring the Cairo window'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lines-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inside the window?
+        id: gate
+        run: |
+          h=$(TZ=Africa/Cairo date +%H)
+          m=$(TZ=Africa/Cairo date +%M)
+          echo "cairo $(TZ=Africa/Cairo date '+%Y-%m-%d %H:%M')"
+          if [ "${{ inputs.force }}" = "true" ]; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"; echo "forced by hand"; exit 0
+          fi
+          if [ "$h" -ge 5 ] && [ "$h" -lt 9 ]; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+          elif [ "$h" -eq 4 ] && [ "$m" -ge 30 ]; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=no" >> "$GITHUB_OUTPUT"; echo "outside 04:30-09:00 Cairo, nothing to do"
+          fi
+
+      - name: Ping the site
+        if: steps.gate.outputs.run == 'yes'
+        run: |
+          code=000
+          for i in 1 2 3 4; do
+            code=$(curl -s -o /dev/null -m 30 -w '%{http_code}' https://elsewedy-lines.onrender.com/api/health || echo 000)
+            echo "attempt $i -> HTTP $code"
+            [ "$code" = "200" ] && break
+            sleep 20
+          done
+          if [ "$code" != "200" ]; then
+            echo "::error::health endpoint did not return 200 (last: $code)"
+            exit 1
+          fi
+
+      - name: One commit per day so the schedule never goes stale
+        if: steps.gate.outputs.run == 'yes' && github.event_name == 'schedule'
+        run: |
+          d=$(TZ=Africa/Cairo date +%F)
+          if [ -f last-ping.txt ] && [ "$(cat last-ping.txt)" = "$d" ]; then
+            echo "already stamped $d"; exit 0
+          fi
+          echo "$d" > last-ping.txt
+          git config user.name "keepalive-bot"
+          git config user.email "keepalive-bot@users.noreply.github.com"
+          git add last-ping.txt
+          git commit -m "keepalive $d" || exit 0
+          git push
