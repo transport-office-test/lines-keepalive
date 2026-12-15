@@ -1,14 +1,23 @@
 name: lines-keepalive
 
 # Keeps the employee bus-lines site warm only during the morning window
-# (04:30-09:00 Cairo). Outside that window every run exits immediately,
-# so the Render instance is free to sleep the rest of the day.
+# (04:30-09:00 Cairo). The cron lines below cover only that window in UTC,
+# and the job re-checks Cairo local time as a safety net, because GitHub can
+# deliver a scheduled run late (one fired 1h45m late on 2026-12-15).
+#
+# Cairo is UTC+2 in winter and UTC+3 during DST, so the window moves in UTC:
+#   winter (Nov-Mar): 04:30-09:00 Cairo = 02:30-07:00 UTC
+#   summer (Apr-Oct): 04:30-09:00 Cairo = 01:30-06:00 UTC
+# Both sets fire 54 times a day, so Actions minutes are the same all year.
 
 on:
   schedule:
-    # every 5 minutes between 01:00 and 07:59 UTC; the job itself decides
-    # whether Cairo local time is inside the window (handles DST)
-    - cron: '*/5 1-7 * * *'
+    # November-March (Cairo = UTC+2)
+    - cron: '30,35,40,45,50,55 2 * * 11,12,1,2,3'
+    - cron: '*/5 3-6 * * 11,12,1,2,3'
+    # April-October (Cairo = UTC+3)
+    - cron: '30,35,40,45,50,55 1 * * 4,5,6,7,8,9,10'
+    - cron: '*/5 2-5 * * 4,5,6,7,8,9,10'
   workflow_dispatch:
     inputs:
       force:
@@ -28,8 +37,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-
       - name: Inside the window?
         id: gate
         run: |
@@ -46,6 +53,9 @@ jobs:
           else
             echo "run=no" >> "$GITHUB_OUTPUT"; echo "outside 04:30-09:00 Cairo, nothing to do"
           fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'yes'
 
       - name: Ping the site
         if: steps.gate.outputs.run == 'yes'
