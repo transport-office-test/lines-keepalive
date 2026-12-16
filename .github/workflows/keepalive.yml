@@ -9,15 +9,19 @@ name: lines-keepalive
 #   winter (Nov-Mar): 04:30-09:00 Cairo = 02:30-07:00 UTC
 #   summer (Apr-Oct): 04:30-09:00 Cairo = 01:30-06:00 UTC
 # Both sets fire 54 times a day, so Actions minutes are the same all year.
+# Month is the 4th field; day-of-week is the 5th (a month list in the 5th
+# field is what GitHub rejected on 2026-12-15).
 
 on:
   schedule:
-    # November-March (Cairo = UTC+2)
-    - cron: '30,35,40,45,50,55 2 * * 11,12,1,2,3'
-    - cron: '*/5 3-6 * * 11,12,1,2,3'
+    # November-March (Cairo = UTC+2): months are the 4th field
+    - cron: '30-55/5 2 * 1-3 *'
+    - cron: '30-55/5 2 * 11-12 *'
+    - cron: '*/5 3-6 * 1-3 *'
+    - cron: '*/5 3-6 * 11-12 *'
     # April-October (Cairo = UTC+3)
-    - cron: '30,35,40,45,50,55 1 * * 4,5,6,7,8,9,10'
-    - cron: '*/5 2-5 * * 4,5,6,7,8,9,10'
+    - cron: '30-55/5 1 * 4-10 *'
+    - cron: '*/5 2-5 * 4-10 *'
   workflow_dispatch:
     inputs:
       force:
